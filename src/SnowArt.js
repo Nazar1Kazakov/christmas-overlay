@@ -43,12 +43,9 @@ function snowmanArms(c, x, y, radius) {
     c.restore();
 }
 
-function snowman(c, r, x, floor) {
-    var base=floor-r[0];
-    var torso=base-(r[0]+r[1])*.92;
-    var head=torso-(r[1]+r[2])*.91;
+function snowman(c, r, x, centers) {
+    const [,torso,head]=centers;
     snowmanArms(c,x,torso,r[1]);
-    var centers=[base,torso,head];
     for(var i=0;i<3;i++){
         var y=centers[i],radius=r[i];
         var snow=c.createRadialGradient(x-radius*.31,y-radius*.44,0,x,y,radius*1.10);

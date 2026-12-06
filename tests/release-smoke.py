@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 API = runpy.run_path(str(ROOT / "tests/phase1-isolated.py"))
 OUTPUTS = API["OUTPUTS"]
 wait_for = API["wait_for"]
+stop = API["stop"]
 
 # The unit parser here is limited to this project's generated unit.
 # The separate systemd-analyze check validates systemd's actual parser.
@@ -78,7 +79,7 @@ def copy_nexus_fixture(source, destination):
     dest_page.mkdir(parents=True)
     paths = (source / "pages/background/BackgroundPage.qml", source / "PageCompRegistry.qml",
              source / "pages/background/qmldir")
-    # A developer's installed fixture may already contain the older page.
+    # A developer's installed fixture may already contain the Christmas page.
     # Restore the three stock registration sites only in the copied files.
     transforms = (
         r'\n        NavRow \{\n            last: true\n            icon: "ac_unit"\n            text: qsTr\("Christmas"\)\n            onClicked: root.nState.openSubPage\(5\)\n        }\n',
@@ -87,7 +88,11 @@ def copy_nexus_fixture(source, destination):
     )
     targets = (dest_page / paths[0].name, destination / paths[1].name, dest_page / paths[2].name)
     for path, target, pattern in zip(paths, targets, transforms):
-        target.write_text(re.sub(pattern, "\n" if target == targets[0] else "", path.read_text(), flags=re.MULTILINE))
+        stock = re.sub(r"^(?://|#) BEGIN Christmas Overlay\n[\s\S]*?^(?://|#) END Christmas Overlay\n",
+                       "", path.read_text(), flags=re.MULTILINE)
+        if target == targets[0]:
+            stock = stock.replace("last: false // Christmas Overlay", "last: true", 1)
+        target.write_text(re.sub(pattern, "\n" if target == targets[0] else "", stock, flags=re.MULTILINE))
     return {path: path.read_bytes() for path in targets}
 
 
@@ -139,7 +144,8 @@ def check(fixture, nexus_source):
     run(install)
     run(install)
     assert unit.is_file() and launcher.is_symlink() and app.joinpath("current").is_symlink()
-    assert "Christmas Mode: off" in run(launcher,"status")
+    status = run(launcher, "status")
+    assert "Christmas Mode: off" in status and "windowSnow=on" in status
     assert json.loads(config.read_text())["barMonitors"] == [OUTPUTS[0]]
     assert not list(cfg.rglob("*.wants"))
     run("systemd-analyze", "verify", unit)
@@ -202,7 +208,15 @@ local monitor = {name = "test-output"}
 local position = {x = 10, y = 70}
 local tick, enabled
 hl = {
+    layer_rule = function(options)
+        assert(options.match.namespace == "^christmas-overlay$" and options.animation == "fade")
+    end,
     bind = function(key, fn, options)
+        if key == "CTRL+SUPER+C" then
+            assert(fn == '"$HOME/.local/bin/christmas-mode" toggle')
+            binds.toggle = fn
+            return
+        end
         assert(key == "mouse:274" and options.non_consuming)
         binds[options.release and "up" or "down"] = fn
     end,
@@ -216,11 +230,11 @@ hl = {
         return {{monitor = monitor}}
     end,
     get_cursor_pos = function() return position end,
-    dsp = {event = function(message) return message end},
+    dsp = {event = function(message) return message end, exec_cmd = function(command) return command end},
     dispatch = function(message) table.insert(events, message) end,
 }
 dofile(arg[1])
-assert(not enabled)
+assert(not enabled and binds.toggle)
 binds.down()
 assert(enabled and events[1] == "christmas-pointer|down|10.00|70.00")
 position.x = 20
@@ -238,11 +252,79 @@ assert(not enabled and events[3] == "christmas-pointer|up|20.00|70.00")
     if nexus_source:
         nexus = cfg / "quickshell/caelestia/modules/nexus"
         nexus_files = copy_nexus_fixture(nexus_source, nexus)
+        caelestia = nexus.parents[1] / "shell.qml"
+        caelestia.write_text("import QtQuick\nimport Quickshell\nShellRoot {\n}\n")
+        nexus_files[caelestia] = caelestia.read_bytes()
+        quick_toggles = nexus.parent / "utilities/cards/Toggles.qml"
+        quick_toggles.parent.mkdir(parents=True)
+        quick_toggles.write_text("""import QtQuick
+Item {
+    id: root
+    property var available: [].filter(item => {
+            return true;
+        });
+    ColumnLayout {
+        DelegateChooser {
+                role: "id"
+        }
+    }
+}
+""")
+        nexus_files[quick_toggles] = quick_toggles.read_bytes()
         run(install, "--with-nexus")
         installed = {path: path.read_bytes() for path in nexus_files}
-        assert all(text.count(b"BEGIN Christmas Overlay") == 1 for text in installed.values())
+        assert all(text.count(b"BEGIN Christmas Overlay") == 1
+                   for path, text in installed.items() if path != quick_toggles)
+        assert installed[quick_toggles].count(b"BEGIN Christmas Overlay") == 2
+        assert b'roleValue: "christmas"' in installed[quick_toggles]
+        background = nexus / "pages/background/BackgroundPage.qml"
+        joined = b"last: false // Christmas Overlay"
+        assert joined in installed[background]
+        # A previous installation already has the Christmas row but still rounds Shimeji.
+        background.write_bytes(installed[background].replace(joined, b"last: true", 1))
         page = nexus / "pages/background/ChristmasPage.qml"
         assert page.is_symlink() and page.resolve() == (app / "current/src/ChristmasPage.qml").resolve()
+        run(install, "--with-nexus")
+        assert all(path.read_bytes() == text for path, text in installed.items())
+        assert "Christmas Mode: off" in run(launcher, "status")
+        overlay_path = app / "current/src/shell.qml"
+
+        def overlay_running():
+            return subprocess.run(["quickshell", "-p", str(overlay_path), "ipc", "call", "christmas", "status"],
+                                  env=env, capture_output=True, text=True, timeout=2).stdout.strip() == "running"
+
+        def launch_caelestia():
+            return fixture.start("caelestia-session", ["quickshell", "--path", str(caelestia), "--no-color"])
+
+        desktop = launch_caelestia()
+        try:
+            run(launcher, "on")
+            wait_for(overlay_running, timeout=8)
+            assert not (fixture.runtime / "overlay-test.pid").exists()
+            overlay_pid = re.search(r"Process ID: (\d+)", run("quickshell", "-p", overlay_path, "list"))[1]
+            desktop.kill()
+            desktop.wait(timeout=5)
+
+            def overlay_exited():
+                process = Path("/proc") / overlay_pid / "stat"
+                try:
+                    return process.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+                except FileNotFoundError:
+                    return True
+
+            wait_for(overlay_exited)
+            assert "Christmas Mode: on" in run(launcher, "status")
+            desktop = launch_caelestia()
+            wait_for(overlay_running, timeout=8)
+            run(launcher, "off")
+            wait_for(lambda: not overlay_running())
+            stop(desktop)
+            desktop = launch_caelestia()
+            wait_for(lambda: "Process ID:" in run("quickshell", "-p", caelestia, "list"))
+            assert "Christmas Mode: off" in run(launcher, "status") and not overlay_running()
+        finally:
+            stop(desktop)
+        print("PASS Caelestia owns the overlay process and restores both saved choices on restart", flush=True)
         run(install, "--with-nexus")
         assert all(path.read_bytes() == text for path, text in installed.items())
 

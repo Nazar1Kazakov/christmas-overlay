@@ -17,7 +17,8 @@ API = runpy.run_path(str(ROOT / "tests/phase1-isolated.py"))
 Fixture, stop, wait_for, replace = (API[key] for key in ("Fixture", "stop", "wait_for", "replace"))
 OUTPUTS = API["OUTPUTS"]
 TITLE = "Christmas Nexus Phase 4"
-KEYS = ("snowflakeStyle", "crystalRatio", "crystalRotation", "snowballSoftImpact", "snowballBreakImpact")
+KEYS = ("snowflakeStyle", "crystalRatio", "crystalRotation", "snowballSoftImpact", "snowballBreakImpact",
+        "garlandStyle", "garlandTwinkleSpeed")
 
 NEXUS_ENTRY = """import QtQuick
 import Quickshell
@@ -57,12 +58,18 @@ ShellRoot {
     }
     IpcHandler {
         target: "nexusTest"
+        function christmasRowJoinsList(): bool {
+            const shimeji = find(nexus, item => item.visible && item.text === "Shimeji characters" && item.last !== undefined);
+            const christmas = find(nexus, item => item.visible && item.text === "Christmas" && item.last !== undefined);
+            return !!shimeji && !!christmas && !shimeji.last && !christmas.first && christmas.last
+                && shimeji.bottomLeftRadius === christmas.topLeftRadius;
+        }
         function inspect(): string {
             const p = page();
             if (!p) return "{}";
             const state = {};
             for (const key of ["snowflakeStyle", "crystalRatio", "crystalRotation",
-                               "snowballSoftImpact", "snowballBreakImpact"]) {
+                               "snowballSoftImpact", "snowballBreakImpact", "garlandStyle", "garlandTwinkleSpeed"]) {
                 const row = control(key);
                 state[key] = {active: row.active?.value, enabled: row.enabled, visible: row.visible,
                               disabled: row.disabled,
@@ -84,8 +91,8 @@ ShellRoot {
             let item, x;
             if (kind === "label") item = label(win.contentItem, key);
             else if (kind === "menu") item = find(control(key), child => child.expandBtn !== undefined)?.expandBtn;
-            else if (kind === "option") {
-                const split = find(control("snowflakeStyle"), child => child.expandBtn !== undefined);
+            else if (kind.startsWith("option:")) {
+                const split = find(control(kind.slice(7)), child => child.expandBtn !== undefined);
                 if (split.expanded)
                     item = label(split.menu, key);
             }
@@ -151,7 +158,7 @@ def verify(fixture, artifacts, installed_shell, scheme):
         shutil.copytree(ROOT / folder, private / folder)
     config = private / "config/settings.json"
     defaults = json.loads((private / "config/defaults.json").read_text())
-    settings = defaults | {"snowfall": True, "snowplow": False, "garland": False}
+    settings = defaults | {"snowfall": True, "snowplow": False, "barMonitors": list(OUTPUTS)}
     for key in KEYS:
         settings[key] = defaults[key]
     replace(config, settings)
@@ -164,9 +171,28 @@ def verify(fixture, artifacts, installed_shell, scheme):
         if name == "Overlay.qml":
             marker = "        function flakeDebug(): string {"
             assert text.count(marker) == 1
+            text = text.replace("            model: garlandScene.visible ?", "            id: bulbs\n            model: garlandScene.visible ?")
+            text = text.replace("        property real extension: 0", """        property real extension: 0
+        property bool observedDrop: false
+        onExtensionChanged: {
+            if (extension === 0) observedDrop = false;
+            else if (extension < 1) observedDrop = true;
+        }""")
             text = text.replace(marker, """        function phase4Impact(): string {
             return JSON.stringify([win.settings.snowballSoftImpact,win.settings.snowballBreakImpact,
                 Engine.hardImpactSpeed(win.settings)]);
+        }
+        function phase4Bulbs(): string {
+            return JSON.stringify(Array.from({length: Math.min(bulbs.count, 6)},
+                (_, i) => bulbs.itemAt(i).color.toString()));
+        }
+        function phase4Twinkle(): string {
+            return JSON.stringify([garlandScene.lastTwinkleTime, garlandScene.twinkleTime]);
+        }
+        function phase4Drop(): string {
+            const last = bulbs.itemAt(bulbs.count - 1);
+            return JSON.stringify({count: bulbs.count, landed: garlandScene.extension === 1,
+                moved: garlandScene.observedDrop, aligned: last && Math.abs(last.y + last.radius - last.centerY) < .001});
         }
         function flakeDebug(): string {""")
         source.write_text(text)
@@ -178,7 +204,8 @@ def verify(fixture, artifacts, installed_shell, scheme):
     page.unlink()
     page.symlink_to(private / "src/ChristmasPage.qml")
     (fixture.root / "state/caelestia").mkdir()
-    shutil.copy2(scheme, fixture.root / "state/caelestia/scheme.json")
+    scheme_path = fixture.root / "state/caelestia/scheme.json"
+    shutil.copy2(scheme, scheme_path)
     stubs = fixture.root / "stubs"
     stubs.mkdir()
     systemctl = stubs / "systemctl"
@@ -227,6 +254,8 @@ def verify(fixture, artifacts, installed_shell, scheme):
         try:
             wait_for(rectangle, timeout=9)
             click("label", "Background elements")
+            wait_for(lambda: ipc("christmasRowJoinsList"))
+            capture("nexus-background-elements.png")
             click("label", "Christmas")
             wait_for(lambda: ipc("inspect").get("ready"), timeout=9)
             time.sleep(.4)
@@ -265,6 +294,23 @@ def verify(fixture, artifacts, installed_shell, scheme):
         wait_for(lambda: all(json.loads(fixture.on_output(private, output, "phase4Impact")) == expected
                               for output in OUTPUTS))
 
+    def assert_bulbs(colors):
+        wait_for(lambda: all(json.loads(fixture.on_output(private, output, "phase4Bulbs")) ==
+                              [colors[index % len(colors)] for index in range(6)] for output in OUTPUTS))
+
+    def assert_twinkle_speed(speed):
+        def samples():
+            return [json.loads(fixture.on_output(private, output, "phase4Twinkle")) for output in OUTPUTS]
+
+        def check_speed():
+            before = samples()
+            time.sleep(.2)
+            after = samples()
+            return all(end > start and math.isclose((after_time - before_time) * 1000 / (end - start), speed)
+                       for (start, before_time), (end, after_time) in zip(before, after))
+
+        wait_for(check_speed)
+
     def capture(name):
         rect = rectangle()
         region = f"{rect['x']},{rect['y']} {rect['width']}x{rect['height']}"
@@ -278,7 +324,7 @@ def verify(fixture, artifacts, installed_shell, scheme):
         ipc("scroll", "Appearance")
         controls = ipc("inspect")["controls"]
         assert all(controls[key]["visible"] for key in KEYS[:3])
-        assert all(not controls[key]["visible"] for key in KEYS[3:])
+        assert all(not controls[key]["visible"] for key in KEYS[3:5])
         assert controls["snowflakeStyle"]["active"] == "mixed"
         assert controls["crystalRatio"]["text"] == "30%" and controls["crystalRotation"]["checked"]
         appearance("mixed", .30)
@@ -286,7 +332,7 @@ def verify(fixture, artifacts, installed_shell, scheme):
 
         click("menu", "snowflakeStyle")
         capture("nexus-styles.png")
-        click("option", "Classic")
+        click("option:snowflakeStyle", "Classic")
         saved(snowflakeStyle="classic")
         appearance("classic", .30)
         controls = ipc("inspect")["controls"]
@@ -298,7 +344,7 @@ def verify(fixture, artifacts, installed_shell, scheme):
         saved(crystalRatio=.30, crystalRotation=True)
         capture("nexus-classic.png")
         click("menu", "snowflakeStyle")
-        click("option", "Mixed")
+        click("option:snowflakeStyle", "Mixed")
         saved(snowflakeStyle="mixed")
         assert all(ipc("inspect")["controls"][key]["enabled"] for key in KEYS[1:3])
         for fraction in (0, .30, 1):
@@ -314,6 +360,46 @@ def verify(fixture, artifacts, installed_shell, scheme):
         saved(crystalRatio=.30)
         appearance("mixed", .30)
         print("PASS Nexus Classic/Mixed, disabled controls, 0/30/100%, rotation and slider reset on both outputs", flush=True)
+
+        ipc("scroll", "Garland colours")
+        assert ipc("inspect")["controls"]["garlandStyle"]["active"] == "caelestia"
+        scheme_data = json.loads(scheme_path.read_text())
+        roles = ("primary", "secondary", "tertiary")
+        accents = ["#" + scheme_data["colours"][role].lstrip("#").lower() for role in roles]
+        assert_bulbs(accents)
+        def drops():
+            return [json.loads(fixture.on_output(private, output, "phase4Drop")) for output in OUTPUTS]
+
+        controller_env = fixture.env | {"CHRISTMAS_OVERLAY_CONFIG_DIR": str(config.parent)}
+        subprocess.run([str(controller), "set", "garland", "off"], env=controller_env, check=True, timeout=5)
+        wait_for(lambda: all(d["count"] == 0 and not d["moved"] for d in drops()))
+        subprocess.run([str(controller), "set", "garland", "on"], env=controller_env, check=True, timeout=5)
+        wait_for(lambda: all(d["moved"] and d["landed"] and d["aligned"] for d in drops()))
+        updated_accents = ["#55ffff", "#aa33ee", "#b6c23e"]
+        scheme_data["colours"].update(dict(zip(roles, (color[1:] for color in updated_accents))))
+        replace(scheme_path, scheme_data)
+        assert_bulbs(updated_accents)
+        click("menu", "garlandStyle")
+        click("option:garlandStyle", "Rainbow")
+        saved(garlandStyle="rainbow")
+        rainbow = ["#ff555b", "#ffa344", "#ffe367", "#6de487", "#65bfff", "#ca9cff"]
+        assert_bulbs(rainbow)
+        print("PASS both garland palettes on both outputs, live Caelestia updates, and Rainbow selection in Nexus", flush=True)
+
+        ipc("scroll", "Twinkle speed")
+        key = "garlandTwinkleSpeed"
+        assert ipc("inspect")["controls"][key]["text"] == "2.0×"
+        assert_twinkle_speed(2)
+        click("slider", key, 1)
+        saved(garlandTwinkleSpeed=4)
+        assert_twinkle_speed(4)
+        click("reset", key)
+        saved(garlandTwinkleSpeed=2)
+        assert_twinkle_speed(2)
+        click("slider", key, 0)
+        saved(garlandTwinkleSpeed=.5)
+        assert_twinkle_speed(.5)
+        print("PASS Nexus twinkle speed slider and reset on both outputs", flush=True)
 
         ipc("scroll", "Show advanced settings")
         click("label", "Show advanced settings")
@@ -338,7 +424,8 @@ def verify(fixture, artifacts, installed_shell, scheme):
                     assert ipc("inspect")["note"] == "Effective break speed: 620 px/s"
                     capture("nexus-impact.png")
         for key, bad in (("snowballSoftImpact","59"),("snowballSoftImpact","601"),
-                         ("snowballBreakImpact","119"),("snowballBreakImpact","881"),("crystalRatio","1.01")):
+                         ("snowballBreakImpact","119"),("snowballBreakImpact","881"),("crystalRatio","1.01"),
+                         ("garlandTwinkleSpeed", "0.49"), ("garlandTwinkleSpeed", "4.01")):
             before = config.read_bytes()
             rejected = subprocess.run([str(controller), "configure", key, bad], env=fixture.env,
                                       capture_output=True, text=True, timeout=5)
@@ -350,8 +437,10 @@ def verify(fixture, artifacts, installed_shell, scheme):
         stop(overlay)
         overlay = fixture.launch(private, "overlay-restart")
         nexus = start_nexus()
-        saved(snowflakeStyle="mixed", crystalRatio=.30, crystalRotation=False,
+        saved(snowflakeStyle="mixed", crystalRatio=.30, crystalRotation=False, garlandStyle="rainbow", garlandTwinkleSpeed=.5,
               snowballSoftImpact=600, snowballBreakImpact=880)
+        assert_bulbs(rainbow)
+        assert_twinkle_speed(.5)
         appearance("mixed", .30)
         assert_rotation(False)
         assert_impact([600,880,880])
@@ -363,8 +452,14 @@ def verify(fixture, artifacts, installed_shell, scheme):
         assert_impact([230,650,650])
         legacy = defaults.copy()
         del legacy["snowflakeStyle"]
+        del legacy["garlandStyle"]
+        del legacy["garlandTwinkleSpeed"]
+        legacy["barMonitors"] = list(OUTPUTS)
         replace(config, legacy)
         wait_for(lambda: ipc("inspect")["controls"]["snowflakeStyle"]["active"] == "classic")
+        wait_for(lambda: ipc("inspect")["controls"]["garlandStyle"]["active"] == "caelestia")
+        assert_bulbs(updated_accents)
+        assert_twinkle_speed(2)
         appearance("classic", .30)
         assert not ipc("inspect")["controls"]["crystalRotation"]["enabled"]
         print("PASS restart, actual Nexus factory reset, and Classic fallback for missing legacy style", flush=True)

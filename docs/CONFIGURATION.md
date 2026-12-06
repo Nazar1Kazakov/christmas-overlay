@@ -30,9 +30,12 @@ christmas-mode configure barMonitors '["DP-1","HDMI-A-1"]'
 | `density`, `maxParticles`, `fps` | `42`, `120`, `24` | Density, particle cap and snowfall rendering cadence |
 | `windStrength`, `depthIntensity` | `25`, `50` | Integer percentages from 0 to 100 |
 | `bottomSnowStyle` | `powder` | `classic`, `powder`, `moonlit` or `warm` |
+| `windowSnow` | `true` | Let snow collect on suitable floating windows. |
 | `plowThreshold`, `plowCooldownSeconds` | `29`, `360` | Automatic trigger height in logical pixels and minimum delay in seconds |
 | `pauseOnFullscreen` | `true` | Pause per output when it shows a true fullscreen window |
 | `barMonitors` | `[]` at factory reset | JSON list of outputs for the left-edge garland. A fresh install selects the focused output when available. |
+| `garlandStyle` | `caelestia` | Use the active Caelestia accents, with warm amber when no palette is available, or choose `rainbow` for multicoloured lights. Also available in Nexus under Christmas → Effects. |
+| `garlandTwinkleSpeed` | `2` | Garland twinkle speed from `0.5`× to `4`×, where `1`× is the original speed. |
 
 The shipped [defaults](../config/defaults.json) and [validation schema](../src/settings-schema.json) define the available settings and limits. `barEdge` is fixed at `left`. Set `barMonitors` to `'[]'` to clear the output selection.
 

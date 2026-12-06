@@ -105,6 +105,26 @@ collision.balls=[modelBall(200,110,17,{vx:900}),modelBall(242,110,17,{vx:-900})]
 E.step(collision,.058,ballCfg);
 assert(collision.ballBreaks>=1,'opposing fast balls tunneled through each other');
 
+const snowmanTarget=E.create(640,480,29);E.initialize(snowmanTarget,ballCfg);
+const target={x:300,r:[25,19,12]};snowmanTarget.snowmen.push(target);
+const targetY=E.snowmanCenters(target.r,E.snowmanFoot(snowmanTarget,target,ballCfg))[1];
+const thrown=modelBall(target.x,targetY,12,{held:true,vx:540});
+snowmanTarget.balls.push(thrown);
+E.step(snowmanTarget,.12,ballCfg);
+assert(snowmanTarget.balls.includes(thrown),'a held ball broke when carried into the snowman');
+thrown.x=238;
+E.releaseBall(snowmanTarget,thrown,ballCfg,1);
+E.step(snowmanTarget,.12,ballCfg);
+assert(!snowmanTarget.balls.includes(thrown)&&snowmanTarget.ballBreaks===1,'throw through snowman did not break');
+assert(snowmanTarget.snowmen[0]===target,'snowball destroyed the snowman');
+E.step(snowmanTarget,1.5,ballCfg);
+approx(snowmanTarget.ballFragmentLanded,thrown.mass,.001);
+const miss=modelBall(238,targetY-130,12,{held:true,vx:540});
+snowmanTarget.balls.push(miss);
+E.releaseBall(snowmanTarget,miss,ballCfg,1);
+E.step(snowmanTarget,.2,ballCfg);
+assert(snowmanTarget.balls.includes(miss),'a throw above the snowman broke in midair');
+
 const snowmanScene=E.create(640,480,22);E.initialize(snowmanScene,ballCfg);
 const lifted={x:240,r:[25,19,12]};snowmanScene.snowmen.push(lifted);
 const groundAtStart=E.snowmanFoot(snowmanScene,lifted,ballCfg);

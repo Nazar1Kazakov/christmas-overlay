@@ -19,12 +19,13 @@
     "snowballSoftImpact": [60, 600], "snowballBreakImpact": [120, 880],
     "initialBallMass": [1, 20], "minimumBallMass": [0.1, 10],
     "rollingGatherRate": [0, 0.5], "crystalRatio": [0, 1],
-    "windStrength": [0, 100], "depthIntensity": [0, 100]
+    "windStrength": [0, 100], "depthIntensity": [0, 100], "garlandTwinkleSpeed": [0.5, 4]
   },
   "integers": ["maxParticles", "fps", "windStrength", "depthIntensity"],
   "choices": {
     "bottomSnowStyle": ["classic", "powder", "moonlit", "warm"],
     "snowflakeStyle": ["classic", "mixed"],
+    "garlandStyle": ["caelestia", "rainbow"],
     "barEdge": ["left"]
   }
 }

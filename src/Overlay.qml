@@ -12,6 +12,7 @@ PanelWindow {
     required property ShellScreen modelData
     required property string stateDirectory
     required property var settings
+    property var garlandPalette: []
     required property int windowRounding
     property var sim: Engine.create(1,1,17)
     property int particleCount: 0
@@ -231,7 +232,8 @@ PanelWindow {
         lastBottomRevision=-1;
         refreshWindowCaps();
         bottomScene.requestPaint();
-        if (previous && (ballCount || fragmentCount || windowChunkCount)) updateVisuals();
+        updateActorVisuals();
+        updateWindowChunkVisuals();
     }
     function plowTime() {
         return plowClock.elapsed();
@@ -261,8 +263,7 @@ PanelWindow {
     function snowmanAt(x, y) {
         for (let i=sim.snowmen.length-1;i>=0;i--) {
             const man=sim.snowmen[i], r=man.r;
-            const base=Engine.snowmanFoot(sim,man,settings)-r[0];
-            const torso=base-(r[0]+r[1])*.92, head=torso-(r[1]+r[2])*.91;
+            const [base,torso,head]=Engine.snowmanCenters(r,Engine.snowmanFoot(sim,man,settings));
             if (Math.hypot(x-man.x,y-base)<=r[0]+5 || Math.hypot(x-man.x,y-torso)<=r[1]+5 ||
                 Math.hypot(x-man.x,y-head)<=r[2]+8) return man;
         }
@@ -314,11 +315,11 @@ PanelWindow {
             if (movedSnowman || Math.hypot(p.x-snowmanGrab.x,p.y-snowmanGrab.y)>=3) {
                 movedSnowman=true;
                 Engine.dragSnowman(sim,heldSnowman,p.x+snowmanGrab.offsetX,p.y+snowmanGrab.offsetY,settings,dt);
-                updateSnowmanPositions();
             }
         }
         lastPointer=p;lastDragSample=now;
         syncBallScene();
+        updateActorVisuals();
         return true;
     }
     function finishSnowDrag(cancelled) {
@@ -338,14 +339,12 @@ PanelWindow {
         heldBall=null;heldSnowman=null;snowStart=null;lastPointer=null;
         snowmanGrab=null;
         syncBallScene();
-        updateSnowmanPositions();
+        updateActorVisuals();
     }
     function syncBallScene() {
         ballCount=sim.balls.length;fragmentCount=sim.ballFragments.length;
         const snowmenChanged=snowmanCount!==sim.snowmen.length;
         snowmanCount=sim.snowmen.length;
-        if (sim.ballsAwake && !ballsAwake && !settings.snowfall && !settings.snowplow && !plowActive && !windowChunkCount)
-            previousTime=Date.now();
         ballsAwake=sim.ballsAwake;
         if (sim.snowmenDirty) {
             pendingSnowmen = JSON.stringify(sim.snowmen.map(man => ({x: man.x, r: man.r})));
@@ -395,7 +394,7 @@ PanelWindow {
             sim.windowChunks.length = 0;
         }
         lastWindowSample = now;
-        applyWindowCaps(caps, now);
+        applyWindowCaps(caps);
     }
     function closeWindowCap(rawAddress) {
         if (!settings.windowSnow || !windowCaps.length) return;
@@ -403,13 +402,11 @@ PanelWindow {
         const cap = windowCaps.find(item => item.key.replace(/^0x/i, "").toLowerCase() === address);
         if (!cap) return;
         if (visible) Engine.shedWindowSnow(sim, cap, null, 0);
-        applyWindowCaps(windowCaps.filter(item => item !== cap), Date.now());
+        applyWindowCaps(windowCaps.filter(item => item !== cap));
     }
-    function applyWindowCaps(caps, now) {
+    function applyWindowCaps(caps) {
         sim.windowCaps = caps;
         if (caps !== windowCaps) windowCaps = caps;
-        if (sim.windowChunks.length && !windowChunkCount && !settings.snowfall && !settings.snowplow && !plowActive)
-            previousTime = now;
         windowChunkCount = sim.windowChunks.length;
     }
     function updateVisuals() {
@@ -471,6 +468,9 @@ PanelWindow {
             const strip = capStrips.itemAt(i);
             if (strip && strip.paintedRevision !== windowCaps[i].revision) strip.requestPaint();
         }
+        metrics.renderFrames++;metrics.renderMs+=Date.now()-begin;
+    }
+    function updateWindowChunkVisuals() {
         for (let i = 0; i < sim.windowChunks.length; i++) {
             const item = fallingChunks.itemAt(i);
             if (!item) continue;
@@ -481,6 +481,8 @@ PanelWindow {
             item.height = item.width * chunk.aspect;
             item.opacity = chunk.delay > 0 ? 0 : chunk.alpha * (chunk.settle ? chunk.settle / Engine.WINDOW_DUST_SETTLE : 1);
         }
+    }
+    function updateActorVisuals() {
         for (let i=0;i<ballCount;i++) {
             const item=ballItems.itemAt(i), ball=sim.balls[i];
             if (!item || !ball) continue;
@@ -493,11 +495,12 @@ PanelWindow {
             if (!item || !fragment) continue;
             item.width=fragment.r*2;item.x=fragment.x-fragment.r;item.y=fragment.y-fragment.r;
         }
-        const snap=sim.stackPreview;
-        stackGuide.visible=!!snap;
-        if (snap) {stackGuide.width=snap.r*2;stackGuide.x=snap.x-snap.r;stackGuide.y=snap.y-snap.r;}
+        if (stackGuide) {
+            const snap=sim.stackPreview;
+            stackGuide.visible=!!snap;
+            if (snap) {stackGuide.width=snap.r*2;stackGuide.x=snap.x-snap.r;stackGuide.y=snap.y-snap.r;}
+        }
         updateSnowmanPositions();
-        metrics.renderFrames++;metrics.renderMs+=Date.now()-begin;
     }
     onWidthChanged: resetSimulation()
     onHeightChanged: resetSimulation()
@@ -505,7 +508,7 @@ PanelWindow {
         target: win.modelData
         function onGeometryChanged() { win.resetSimulation(); }
     }
-    onWindowRoundingChanged: refreshWindowCaps(false)
+    onWindowRoundingChanged: if (settings?.windowSnow) refreshWindowCaps(false)
     onPauseOnFullscreenChanged: detectFullscreen()
     onVisibleChanged: {if(visible){previousTime=Date.now();lastRenderTime=previousTime;}else finishSnowDrag(true);}
     onSettingsChanged: {
@@ -551,19 +554,23 @@ PanelWindow {
     }
     Timer {
         id: physicsTimer
-        interval:33;repeat:true
+        // Held actors follow input events. Falling snow and released actors use faster physics.
+        interval:win.windowChunkCount > 0 || (win.ballsAwake && !win.heldBall && !win.heldSnowman) ? 16 : 33;repeat:true
         running:win.visible&&(win.settings.snowfall||(win.settings.accumulation&&win.settings.snowplow)
                              ||win.plowActive||win.windowChunkCount>0||win.ballsAwake)
+        onRunningChanged: if (running) win.previousTime = Date.now()
         onTriggered:{
             var now=Date.now(),elapsed=now-win.previousTime,begin=now;
             win.previousTime=now;
             Engine.step(win.sim,elapsed/1000,win.settings,true,win.plowTime);
-            if (win.windowChunkCount && !win.sim.windowChunks.length && !win.settings.snowfall)
-                bottomScene.requestPaint();
+            const lastWindowChunkSettled = win.windowChunkCount > 0 && !win.sim.windowChunks.length;
             win.windowChunkCount=win.sim.windowChunks.length;
+            win.updateWindowChunkVisuals();
             const settling=win.ballsAwake;
             win.syncBallScene();
-            if (settling&&!win.ballsAwake&&!win.settings.snowfall&&!win.plowActive) win.updateVisuals();
+            win.updateActorVisuals();
+            if ((lastWindowChunkSettled || (settling && !win.ballsAwake)) && !win.settings.snowfall && !win.plowActive)
+                win.updateBottomScene();
             if (!win.plowActive && win.sim.plow) win.updatePlowSprite();
             win.metrics.physicsFrames++;win.metrics.physicsMs+=Date.now()-begin;
             win.metrics.physicsIntervalMs+=elapsed;
@@ -571,9 +578,13 @@ PanelWindow {
         }
     }
     Timer {
+        id: renderTimer
         interval:Math.max(33,Math.round(1000/Math.max(1,Math.min(30,win.settings.fps||24))));repeat:true
         running:win.visible&&(win.settings.snowfall||win.plowActive||win.ballsAwake||win.windowChunkCount>0)
-        onTriggered:win.updateVisuals()
+        onTriggered: {
+            win.updateVisuals();
+            if (garlandScene.usesSceneTimer) garlandScene.updateTwinkle();
+        }
     }
     Timer {
         interval: 16
@@ -787,9 +798,11 @@ PanelWindow {
             color: "#efbc65"
         }
     }
-    Canvas {
-        id:garlandScene
-        width:70;height:parent.height
+    Item {
+        id: garlandScene
+        width: 70
+        height: parent.height
+        clip: true
         visible: {
             const cfg = win.settings;
             if (!cfg.garland || cfg.barEdge !== "left")
@@ -797,23 +810,86 @@ PanelWindow {
             const name = win.modelData.name;
             return Array.isArray(cfg.barMonitors) ? cfg.barMonitors.includes(name) : cfg.barMonitor === name;
         }
-        renderTarget:Canvas.Image
-        property double animationStart: Date.now()
-        Timer {
-            interval:67;repeat:true;running:garlandScene.visible&&win.visible
-            onTriggered:garlandScene.requestPaint()
+        // Share the scene's updates when they are frequent enough for the lights.
+        readonly property bool usesSceneTimer: visible && renderTimer.running && renderTimer.interval <= garlandTimer.interval
+        readonly property var bulbColors: win.settings.garlandStyle === "rainbow"
+            ? ["#ff555b", "#ffa344", "#ffe367", "#6de487", "#65bfff", "#ca9cff"]
+            : win.garlandPalette.length ? win.garlandPalette : ["#ffbe5d"]
+        property double lastTwinkleTime: Date.now()
+        property real twinkleTime: 0
+        readonly property bool hanging: visible && win.visible
+        readonly property real anchorY: 12
+        property real extension: 0
+
+        function wireX(y) { return 56 + 2 * Math.sin(y * .018); }
+        function updateTwinkle() {
+            const now = Date.now();
+            const speed = win.settings.garlandTwinkleSpeed ?? 2;
+            twinkleTime += Math.max(0, now - lastTwinkleTime) / 1000 * speed;
+            lastTwinkleTime = now;
         }
-        onPaint:{
-            var c=getContext("2d");c.clearRect(0,0,width,height);
-            c.strokeStyle="rgba(29,35,43,.8)";c.lineWidth=1;
-            c.beginPath();c.moveTo(56,12);
-            for(var y=12;y<height-12;y+=12)c.lineTo(56+2*Math.sin(y*.018),y);
-            c.stroke();
-            var seconds=(Date.now()-animationStart)/1000;
-            for(y=22;y<height-16;y+=33){
-                var twinkle=(.42+.18*Math.sin(seconds*1.1+y*.09))*1.16;
-                c.fillStyle="rgba(255,190,93,"+twinkle+")";
-                c.beginPath();c.arc(56+2*Math.sin(y*.018),y,2.3,0,6.283);c.fill();
+        onHangingChanged: {
+            if (!dropAnimation) return;
+            if (hanging) {
+                lastTwinkleTime = Date.now();
+                dropAnimation.restart();
+            } else {
+                dropAnimation.stop();
+                extension = 0;
+            }
+        }
+        Component.onCompleted: if (hanging && !dropAnimation.running) dropAnimation.start()
+
+        NumberAnimation {
+            id: dropAnimation
+            target: garlandScene
+            property: "extension"
+            from: 0
+            to: 1
+            duration: 720
+            easing.type: Easing.OutBack
+            easing.overshoot: 0.55
+        }
+
+        Timer {
+            id: garlandTimer
+            interval: 67
+            repeat: true
+            running: garlandScene.visible && win.visible && !garlandScene.usesSceneTimer
+            onTriggered: garlandScene.updateTwinkle()
+        }
+        // Only the brightness animates. Paint the wire again when its geometry changes.
+        Canvas {
+            id: garlandWire
+            anchors.fill: parent
+            transform: Scale { origin.y: garlandScene.anchorY; yScale: garlandScene.extension }
+            onHeightChanged: requestPaint()
+            onAvailableChanged: if (available) requestPaint()
+            onPaint: {
+                const c = getContext("2d");
+                c.clearRect(0, 0, width, height);
+                c.strokeStyle = "rgba(29,35,43,.8)";
+                c.lineWidth = 1;
+                c.beginPath();
+                c.moveTo(56, garlandScene.anchorY);
+                for (let y = garlandScene.anchorY; y < height - 12; y += 12)
+                    c.lineTo(garlandScene.wireX(y), y);
+                c.stroke();
+            }
+        }
+        Repeater {
+            model: garlandScene.visible ? Math.max(0, Math.ceil((garlandScene.height - 38) / 33)) : 0
+            Rectangle {
+                required property int index
+                readonly property real centerY: 22 + index * 33
+                x: garlandScene.wireX(centerY) - radius
+                y: garlandScene.anchorY + (centerY - garlandScene.anchorY) * garlandScene.extension - radius
+                width: 4.6
+                height: width
+                radius: width / 2
+                color: garlandScene.bulbColors[index % garlandScene.bulbColors.length]
+                opacity: Math.min(1, garlandScene.extension * 3)
+                    * (.42 + .18 * Math.sin(garlandScene.twinkleTime * 1.1 + centerY * .09)) * 1.16
             }
         }
     }
@@ -833,7 +909,7 @@ PanelWindow {
             onAvailableChanged: if (available) requestPaint()
             onPaint: {
                 const c=getContext("2d");c.clearRect(0,0,width,height);
-                if (radii) SnowArt.snowman(c,radii,width/2,height);
+                if (radii) SnowArt.snowman(c,radii,width/2,Engine.snowmanCenters(radii,height));
             }
         }
     }

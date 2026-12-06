@@ -1,6 +1,14 @@
 -- Hyprland 0.57 Lua bridge. The overlay keeps an empty Wayland input region.
+hl.layer_rule({ match = { namespace = "^christmas-overlay$" }, animation = "fade" })
+hl.bind("CTRL+SUPER+C", hl.dsp.exec_cmd('"$HOME/.local/bin/christmas-mode" toggle'), {
+    description = "Christmas Overlay: Toggle Christmas Mode",
+})
+
 local held, ticks, previous_x, previous_y = false, 0, nil, nil
 local drag_timer
+local sample_ms = 16
+local hold_timeout_ticks = math.ceil(50400 / sample_ms)
+local heartbeat_ticks = math.ceil(448 / sample_ms)
 
 local function publish(kind, point)
     local message = string.format("christmas-pointer|%s|%.2f|%.2f", kind, point.x, point.y)
@@ -16,16 +24,16 @@ end
 
 drag_timer = hl.timer(function()
     ticks = ticks + 1
-    if ticks >= 1800 then
+    if ticks >= hold_timeout_ticks then
         finish("cancel")
         return
     end
     local point = hl.get_cursor_pos()
-    if point.x ~= previous_x or point.y ~= previous_y or ticks % 16 == 0 then
+    if point.x ~= previous_x or point.y ~= previous_y or ticks % heartbeat_ticks == 0 then
         publish("move", point)
         previous_x, previous_y = point.x, point.y
     end
-end, { timeout = 28, type = "repeat" })
+end, { timeout = sample_ms, type = "repeat" })
 drag_timer:set_enabled(false)
 
 hl.bind("mouse:274", function()

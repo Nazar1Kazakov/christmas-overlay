@@ -117,7 +117,7 @@ PageBase {
 
     readonly property Process statusReader: Process {
         id: statusProcess
-        command: ["systemctl", "--user", "is-active", "--quiet", "christmas-overlay.service"]
+        command: [root.controller, "is-enabled"]
         onExited: code => {
             root.serviceActive = code === 0;
             root.serviceKnown = true;
@@ -319,11 +319,28 @@ PageBase {
             settingKey: "accumulation"
             defaultValue: true
         }
-        EffectSwitch { text: qsTr("Snow on floating windows"); settingKey: "windowSnow" }
+        EffectSwitch { text: qsTr("Snow on floating windows"); settingKey: "windowSnow"; defaultValue: true }
         EffectSwitch { text: qsTr("Snowplow"); settingKey: "snowplow"; defaultValue: true }
         EffectSwitch { text: qsTr("Make new snowballs"); settingKey: "snowballs"; defaultValue: true }
         EffectSwitch { text: qsTr("Snowmen"); settingKey: "snowman"; defaultValue: true }
-        EffectSwitch { last: true; text: qsTr("Sidebar garland"); settingKey: "garland"; defaultValue: true }
+        EffectSwitch { text: qsTr("Sidebar garland"); settingKey: "garland"; defaultValue: true }
+        ChoiceSetting {
+            label: qsTr("Garland colours")
+            settingKey: "garlandStyle"
+            defaultValue: "caelestia"
+            enabled: root.canEdit && root.setting("garland", true)
+            menuItems: [
+                MenuItem { text: qsTr("Caelestia"); value: "caelestia" },
+                MenuItem { text: qsTr("Rainbow"); value: "rainbow" }
+            ]
+        }
+        NumberSetting {
+            last: true
+            label: qsTr("Twinkle speed")
+            settingKey: "garlandTwinkleSpeed"
+            minimum: 0.5; maximum: 4; defaultValue: 2; step: 0.5; decimals: 1; unit: "×"
+            enabled: root.canEdit && root.setting("garland", true)
+        }
 
         SectionHeader { text: qsTr("Actions") }
 

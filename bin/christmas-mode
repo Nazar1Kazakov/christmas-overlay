@@ -15,6 +15,8 @@ config="$config_dir/settings.json"
 qml="$project/src/shell.qml"
 service=christmas-overlay.service
 unit="$(xdg_path "${XDG_CONFIG_HOME:-}" .config)/systemd/user/$service"
+caelestia="$(xdg_path "${XDG_CONFIG_HOME:-}" .config)/quickshell/caelestia/shell.qml"
+mode_file="$config_dir/mode"
 
 usage() {
   cat <<'HELP'
@@ -30,7 +32,24 @@ Features: snowfall accumulation windowSnow snowplow snowballs snowman garland de
 Snowfall configuration keys: snowflakeStyle classic|mixed, crystalRatio 0..1, crystalRotation true|false
 HELP
 }
-is_on() { systemctl --user is-active --quiet "$service"; }
+integrated() { grep -Fxq '// BEGIN Christmas Overlay' "$caelestia" 2>/dev/null; }
+requested_on() {
+  if integrated; then grep -Fxq on "$mode_file" 2>/dev/null
+  else systemctl --user is-active --quiet "$service"
+  fi
+}
+is_on() {
+  if integrated; then quickshell ipc -p "$qml" call christmas status >/dev/null 2>&1
+  else requested_on
+  fi
+}
+save_mode() {
+  local temporary
+  umask 077
+  temporary=$(mktemp "$config_dir/.mode.XXXXXXXX")
+  printf '%s\n' "$1" > "$temporary"
+  mv -T -- "$temporary" "$mode_file"
+}
 configure() { python3 "$project/bin/update-settings.py" "$config" "$@"; }
 managed() {
   [[ -f "$unit" && ! -L "$unit" ]] && [[ "$(head -n1 -- "$unit")" == '# Managed by Christmas Overlay' ]] &&
@@ -59,7 +78,9 @@ turn_on() {
 }
 turn_off() {
   quickshell ipc -p "$qml" call christmas exitInteraction >/dev/null 2>&1 || true
-  systemctl --user stop "$service"
+  if integrated; then save_mode off
+  else systemctl --user stop "$service"
+  fi
 }
 case "${1:-}" in
   on|off|toggle)
@@ -67,12 +88,18 @@ case "${1:-}" in
     runtime_lock
     action=$1
     if [[ "$action" == toggle ]]; then
-      if is_on; then action=off; else action=on; fi
+      if requested_on; then action=off; else action=on; fi
     fi
-    if [[ "$action" == on ]]; then turn_on; else turn_off; fi
+    if [[ "$action" == off ]]; then turn_off
+    elif integrated; then save_mode on
+    else turn_on
+    fi
     ;;
+  is-enabled) requested_on ;;
   status)
-    if is_on; then echo 'Christmas Mode: on'; quickshell ipc -p "$qml" call christmas status || true
+    if requested_on; then
+      echo 'Christmas Mode: on'
+      if ! quickshell ipc -p "$qml" call christmas status 2>/dev/null; then echo 'Overlay stopped'; fi
     else echo 'Christmas Mode: off'; fi
     settings="$(configure --read)"
     python3 - "$settings" <<'PY'
@@ -122,6 +149,13 @@ PY
     managed
     runtime_lock
     turn_off
+    if integrated; then
+      for (( attempt=0; attempt<50; attempt++ )); do
+        if ! is_on; then break; fi
+        sleep .1
+      done
+      if is_on; then echo 'Wait for the Christmas overlay to stop before resetting snow.' >&2; exit 1; fi
+    fi
     python3 - "$state_dir" <<'PYRESET'
 from pathlib import Path
 import sys

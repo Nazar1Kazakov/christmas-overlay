@@ -36,14 +36,14 @@ Add `~/.local/bin` to your `PATH` to use the shorter `christmas-mode` command. C
 
 - The **core overlay and CLI** use the install command above.
 - For **middle-button interaction**, run `./bin/install.sh --with-input` and reload with `hyprctl reload`.
-- For **Caelestia Nexus settings**, run `./bin/install.sh --with-nexus` and open **Background elements → Christmas** when Caelestia next loads Nexus.
+- For **Caelestia integration**, run `./bin/install.sh --with-nexus`, reload Caelestia, and open **Background elements → Christmas**. Christmas Mode remembers your choice and runs with Caelestia.
 
 The flags can be combined. See the [installation guide](docs/INSTALLATION.md) for a manual Lua hook, storage paths, updates and removal.
 
 ## Features
 
 - **Snowfall with depth.** Choose classic flakes or a mix with animated crystals. Adjust density, fall speed, opacity, atmospheric depth, wind and gusts.
-- **Snow that accumulates.** Each output has a persistent snowbank. Optional accumulation along suitable floating windows sheds powder when their geometry changes. Snow on windows is off by default.
+- **Snow that accumulates.** Each output has a persistent snowbank. Snow also collects on suitable floating windows by default and sheds powder when they move or resize.
 - **A working snowplow.** The plow clears the same bank used for snowballs. It can start automatically when enough snow has built up, or you can call it with `christmas-mode plow`.
 - **Snowballs and snowmen.** Gather, roll, lift and throw snowballs with the optional middle-button bridge. Make a snowman by stacking three balls from largest to smallest. Snowmen wear a hat and carrot nose, persist across sessions, and can break on a hard impact.
 - **Warm sidebar lights.** Enable the animated garland and choose which outputs show it. The garland follows the left edge.
@@ -57,7 +57,7 @@ The flags can be combined. See the [installation guide](docs/INSTALLATION.md) fo
 | Adjust snowfall | `christmas-mode configure density 42 opacity 0.7` |
 | Choose crystals | `christmas-mode configure snowflakeStyle mixed crystalRatio 0.30` |
 | Adjust wind | `christmas-mode configure windStrength 25 windGusts true` |
-| Enable snow on windows | `christmas-mode set windowSnow on` |
+| Disable snow on windows | `christmas-mode set windowSnow off` |
 | Call the plow | `christmas-mode plow` |
 | Choose a garland output | `christmas-mode configure barMonitors '["DP-1"]'` |
 | Restore factory preferences | `christmas-mode reset-settings` |

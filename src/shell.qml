@@ -12,7 +12,27 @@ ShellRoot {
     readonly property var settings: overlaySettings.effectiveSettings ?? ({})
     readonly property bool windowSnowEnabled: !!settings.windowSnow
     property int windowRounding: 16
+    property var garlandPalette: []
     onWindowSnowEnabledChanged: if (windowSnowEnabled) roundingProbe.running = true
+
+    FileView {
+        path: Paths.directory("", Quickshell.env("XDG_STATE_HOME"), Quickshell.env("HOME"),
+                              ".local/state", "caelestia") + "/scheme.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const colors = JSON.parse(text())?.colours;
+                root.garlandPalette = [colors?.primary, colors?.secondary, colors?.tertiary]
+                    .filter(color => typeof color === "string" && /^#?[a-f0-9]{6}$/i.test(color))
+                    .map(color => color.startsWith("#") ? color : "#" + color);
+            } catch (error) {
+                root.garlandPalette = [];
+            }
+        }
+        onLoadFailed: root.garlandPalette = []
+    }
 
     Process {
         id: roundingProbe
@@ -75,6 +95,7 @@ ShellRoot {
         model: overlaySettings.effectiveSettings !== null ? Quickshell.screens : []
         Overlay {
             settings: root.settings
+            garlandPalette: root.garlandPalette
             stateDirectory: root.stateDirectory
             windowRounding: root.windowRounding
             Connections { target: root; function onPlowRequested() { callPlow(); } }

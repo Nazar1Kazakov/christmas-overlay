@@ -30,9 +30,12 @@ def add_probe(project):
             cap.revision++;
         }
         function phase3State(): string {
+            const chunk = fallingChunks.itemAt(0);
             return JSON.stringify({w:win.sim.w,h:win.sim.h,
                 capWidths:win.sim.windowCaps.map(cap => cap.w),
                 fallout:win.sim.windowChunks.reduce((mass, chunk) => mass+chunk.mass,0),
+                fallingY:chunk && chunk.opacity > 0 ? chunk.y : null,
+                renderFrames:win.metrics.renderFrames,
                 ballsVisible:win.sim.balls.every((_,i) => ballItems.itemAt(i)?.visible),
                 firstManHalfWidth:win.sim.snowmen.length ? SnowArt.snowmanWidth(win.sim.snowmen[0].r)/2 : 0});
         }
@@ -73,7 +76,7 @@ def check_runtime(fixture, input_only=False):
 
     process = fixture.launch(project, "phase3-runtime")
     try:
-        edit(snowfall=False, windowSnow=True)
+        edit(snowfall=False, windowSnow=True, fps=1)
         clients = []
         for index, output in enumerate(OUTPUTS):
             x, y = POSITIONS[output]
@@ -88,21 +91,26 @@ def check_runtime(fixture, input_only=False):
         for output in OUTPUTS:
             wait_for(lambda: debug(output)["capWidths"] == [65])
             fixture.on_output(project, output, "phase3FillCap")
+            fixture.on_output(project, output, "resetMetrics")
         for client in clients:
             client["size"][0] -= 1
         fixture.hyprland.event("activewindowv2", "1234")
         for output in OUTPUTS:
             wait_for(lambda: debug(output)["capWidths"] == [64])
             assert stats(output)["windowMass"] == 24 and math.isclose(debug(output)["fallout"], 3), output
+            start = wait_for(lambda: row if (row := debug(output))["fallingY"] is not None else None)
+            moved = wait_for(lambda: row if (row := debug(output))["fallingY"] is not None
+                             and row["fallingY"] > start["fallingY"] else None)
+            assert moved["renderFrames"] == 0, "Falling window snow waited for the 1 FPS snowfall renderer"
         for client in clients:
             client["size"][0] -= 1
         fixture.hyprland.event("activewindowv2", "1234")
         for output in OUTPUTS:
             wait_for(lambda: debug(output)["capWidths"] == [])
             wait_for(lambda: math.isclose(stats(output)["windowSnowLanded"], 27), timeout=5)
-        print("PASS C11 private IPC 65→64→63 px on both outputs, all 27 mass units settled", flush=True)
+        print("PASS C11 private IPC 65→64→63 px on both outputs, fallout moves with a 1 FPS cap, all 27 units settled", flush=True)
 
-        edit(windowSnow=False)
+        edit(windowSnow=False, fps=24)
         for output in OUTPUTS:
             y = HEIGHTS[output]-5
             pointer(output, "down", 250, y)

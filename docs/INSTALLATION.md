@@ -39,7 +39,7 @@ hyprctl reload
 christmas-mode on
 ```
 
-The installer appends one marked hook in your regular `hyprland.lua`. For a custom or symlinked Lua configuration, install the core overlay and put the following hook in the Lua file you manage, then run `hyprctl reload`. Use one hook.
+The installer appends one marked hook in your regular `hyprland.lua`. The hook also adds **Ctrl+Super+C** to toggle Christmas and gives the overlay a fade animation. For a custom or symlinked Lua configuration, install the core overlay and put the following hook in the Lua file you manage, then run `hyprctl reload`. Use one hook.
 
 ```lua
 local data = os.getenv("XDG_DATA_HOME")
@@ -56,10 +56,11 @@ Remove a hand-written hook before uninstalling. To unload a hook, run `hyprctl r
 ```bash
 christmas-mode off
 ./bin/install.sh --with-nexus
+caelestia shell --restart --daemon
 christmas-mode on
 ```
 
-Find the Christmas page under **Nexus → Background elements → Christmas** when Caelestia next loads Nexus. If the installer flags an unsupported layout, use the core installation and the CLI. You can combine `--with-input` and `--with-nexus` in a single install command. [Nexus troubleshooting](TROUBLESHOOTING.md#nexus-page-missing)
+Find the Christmas page under **Nexus → Background elements → Christmas**. Compatible Caelestia Utilities panels also show a snowflake button in **Quick Toggles**. With this integration, Caelestia starts and stops the overlay. The Christmas Mode switch and the CLI commands `on`, `off`, and `toggle` save your choice for future Caelestia sessions, including after a reboot. If the installer flags an unsupported layout, use the core installation and the CLI. You can combine `--with-input` and `--with-nexus` in a single install command. [Nexus troubleshooting](TROUBLESHOOTING.md#nexus-page-missing)
 
 ## Update
 
@@ -71,6 +72,8 @@ git pull --ff-only
 ./bin/install.sh
 christmas-mode on
 ```
+
+For an existing Caelestia integration, you can leave your saved choice as it is. Run the installer, then reload Caelestia to pick up the new version.
 
 ## Uninstall
 

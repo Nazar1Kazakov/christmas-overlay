@@ -299,7 +299,7 @@ function reprojectActors(s,previous,cfg,snowmanWidth) {
         ball.x=fitActorX(s,ball.x*widthRatio,ball.r);
         ball.y=groundY(s,ball.x,cfg)-ball.r;
         ball.vx=ball.vy=0;
-        ball.held=ball.contact=ball.grounded=false;
+        ball.held=ball.contact=ball.grounded=ball.thrown=false;
         ball.support=null;
     }
     s.snowmen=previous.snowmen;
@@ -347,7 +347,7 @@ function addBall(s,x,y,cfg) {
     return s.balls.length-1;
 }
 function holdBall(s,b) {
-    b.held=true;b.grounded=false;b.support=null;b.contact=false;b.vx=0;b.vy=0;
+    b.held=true;b.grounded=false;b.support=null;b.contact=false;b.thrown=false;b.vx=0;b.vy=0;
     s.ballsAwake=true;
 }
 function dragBall(s,b,x,y,cfg,elapsed) {
@@ -387,7 +387,7 @@ function stackTarget(s,ball,preview) {
 }
 function attachBall(s,ball,target) {
     ball.x=target.x;ball.y=target.y-target.r-ball.r;
-    ball.vx=0;ball.vy=0;ball.support=target;ball.grounded=false;ball.contact=true;
+    ball.vx=0;ball.vy=0;ball.support=target;ball.grounded=false;ball.contact=true;ball.thrown=false;
     var base=target.support;
     if(!base || !base.grounded)return false;
     s.snowmen.push({x:base.x,r:[base.r,target.r,ball.r]});
@@ -399,12 +399,18 @@ function releaseBall(s,b,cfg,velocityScale) {
     if (!b || !b.held) return false;
     b.held=false;s.stackPreview=null;
     b.vx*=velocityScale;b.vy*=velocityScale;
+    b.thrown=Math.hypot(b.vx,b.vy)>15;
     var target=cfg.snowman && Math.hypot(b.vx,b.vy)<limit(cfg,'snowballBreakImpact',650)*.78 ? stackTarget(s,b,true) : null;
     s.ballsAwake=true;
     return target ? attachBall(s,b,target) : false;
 }
 function snowmanHeight(radii) {
     return Math.ceil((radii[0]+radii[1]+radii[2])*2+radii[2]*.55+2);
+}
+function snowmanCenters(radii,foot) {
+    const base=foot-radii[0];
+    const torso=base-(radii[0]+radii[1])*.92;
+    return [base,torso,torso-(radii[1]+radii[2])*.91];
 }
 function snowmanFoot(s,man,cfg) {
     return man.motion ? man.motion.foot : groundY(s,man.x,cfg);
@@ -498,13 +504,31 @@ function breakBall(s,b,cfg) {
     s.ballBreaks++;
     emitBallFragments(s,b,cfg);
 }
+function hitSnowman(s,ball,oldX,oldY,cfg) {
+    const dx=ball.x-oldX,dy=ball.y-oldY;
+    const travelSquared=dx*dx+dy*dy;
+    if (!travelSquared) return false;
+    for (const man of s.snowmen) {
+        const x=man.x-oldX;
+        if (man.x < Math.min(oldX,ball.x)-man.r[0]-ball.r ||
+            man.x > Math.max(oldX,ball.x)+man.r[0]+ball.r) continue;
+        const centers=snowmanCenters(man.r,snowmanFoot(s,man,cfg));
+        for (let i=0;i<centers.length;i++) {
+            const y=centers[i]-oldY;
+            const projection=clamp((x*dx+y*dy)/travelSquared,0,1);
+            const offsetX=x-dx*projection,offsetY=y-dy*projection;
+            const radius=ball.r+man.r[i];
+            if (offsetX*offsetX+offsetY*offsetY<=radius*radius) return true;
+        }
+    }
+    return false;
+}
 function breakSnowman(s,man,floor,cfg) {
-    var center=floor-man.r[0];
+    const centers=snowmanCenters(man.r,floor);
     for(var i=0;i<man.r.length;i++){
         var radius=man.r[i];
-        if(i)center-=(man.r[i-1]+radius)*(i===1?.92:.91);
         var mass=Math.pow(Math.max(0,(radius-7)/2.5),2);
-        if(mass>0)emitBallFragments(s,{x:man.x,y:center,r:radius,mass:mass,vx:man.motion.vx},cfg);
+        if(mass>0)emitBallFragments(s,{x:man.x,y:centers[i],r:radius,mass:mass,vx:man.motion.vx},cfg);
     }
     s.snowmanBreaks++;
     s.snowmenDirty=true;
@@ -549,12 +573,18 @@ function stepBallPhysics(s,dt,cfg) {
                 }
                 b.support=null;
             }
+            const oldX=b.x,oldY=b.y;
             b.vy=clamp(b.vy+940*h,-900,900);b.vx=clamp(b.vx,-900,900);
             var x=clamp(b.x+b.vx*h,b.r,s.w-b.r);
             if((x===b.r&&b.vx<0)||(x===s.w-b.r&&b.vx>0))b.vx*=-.12;
             b.roll+=(x-b.x)/b.r;b.x=x;
             b.y=Math.max(b.r,b.y+b.vy*h);
+            if (b.thrown && cfg.snowman && hitSnowman(s,b,oldX,oldY,cfg)) {
+                b.broken=true;
+                continue;
+            }
             contactGround(s,b,cfg,h,true);
+            if (b.grounded && b.vx===0 && b.vy===0) b.thrown=false;
         }
         for(var pass=0;pass<2;pass++){
             for(var i=0;i<s.balls.length;i++)for(var j=i+1;j<s.balls.length;j++)collideBalls(s,s.balls[i],s.balls[j],cfg);

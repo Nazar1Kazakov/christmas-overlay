@@ -1,7 +1,7 @@
 .pragma library
 
-function directory(override, xdg, home, fallback) {
+function directory(override, xdg, home, fallback, application = "christmas-overlay") {
     if (override?.startsWith("/")) return override;
     const base = xdg?.startsWith("/") ? xdg : home + "/" + fallback;
-    return base + "/christmas-overlay";
+    return base + "/" + application;
 }
