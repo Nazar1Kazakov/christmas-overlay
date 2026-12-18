@@ -37,8 +37,9 @@ PanelWindow {
     property int windowChunkCount: 0
     property double lastWindowSample: 0
     readonly property bool hasVisibleWindowCaps: visible && windowCaps.length > 0
-    property bool fullscreen: false
+    property bool hasFullscreen: false
     readonly property bool pauseOnFullscreen: !!settings.pauseOnFullscreen
+    readonly property bool fullscreen: hasFullscreen && pauseOnFullscreen
     property bool displayAsleep: false
     property bool plowActive: false
     property var metrics: ({physicsFrames:0,renderFrames:0,bottomPaints:0,physicsMs:0,renderMs:0,paintMs:0,
@@ -54,7 +55,8 @@ PanelWindow {
 
     screen: modelData
     WlrLayershell.namespace: "christmas-overlay"
-    WlrLayershell.layer: WlrLayer.Overlay
+    // The top layer keeps snow above windows and lets desktop panels render over it.
+    WlrLayershell.layer: hasFullscreen && !pauseOnFullscreen ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     color: "transparent"
@@ -368,9 +370,8 @@ PanelWindow {
         displayAsleep=!!(m&&m.lastIpcObject&&m.lastIpcObject.dpmsStatus===false);
     }
     function detectFullscreen() {
-        if(!settings.pauseOnFullscreen){fullscreen=false;return;}
         const monitor = Hyprland.monitorFor(modelData)?.lastIpcObject;
-        fullscreen = !!monitor && WindowSnow.monitorWindows(Hyprland.toplevels.values, monitor)
+        hasFullscreen = !!monitor && WindowSnow.monitorWindows(Hyprland.toplevels.values, monitor)
             .some(window => WindowSnow.isFullscreen(window.client.fullscreen));
     }
     function refreshWindowCaps(emitMotion = true) {
