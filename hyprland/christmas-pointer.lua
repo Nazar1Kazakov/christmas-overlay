@@ -1,5 +1,6 @@
 -- Hyprland 0.57 Lua bridge. The overlay keeps an empty Wayland input region.
-hl.layer_rule({ match = { namespace = "^christmas-overlay$" }, animation = "fade" })
+-- Hyprland sorts higher order values first, so snow renders before other top-layer surfaces.
+hl.layer_rule({ match = { namespace = "^christmas-overlay$" }, animation = "fade", order = 1 })
 hl.bind("CTRL+SUPER+C", hl.dsp.exec_cmd('"$HOME/.local/bin/christmas-mode" toggle'), {
     description = "Christmas Overlay: Toggle Christmas Mode",
 })
