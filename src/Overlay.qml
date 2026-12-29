@@ -55,8 +55,8 @@ PanelWindow {
 
     screen: modelData
     WlrLayershell.namespace: "christmas-overlay"
-    // The top layer keeps snow above windows and lets desktop panels render over it.
-    WlrLayershell.layer: hasFullscreen && !pauseOnFullscreen ? WlrLayer.Overlay : WlrLayer.Top
+    // Keep snow visible over desktop panels as well as application windows.
+    WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     color: "transparent"

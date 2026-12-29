@@ -28,7 +28,7 @@ cd christmas-overlay
 ~/.local/bin/christmas-mode on
 ```
 
-The installer creates a user service and the controller link. It leaves service startup to you. `on` and `off` control the current session. Add `~/.local/bin` to your shell's `PATH` to use the shorter command in the examples below.
+The installer creates a user service and the controller link. When a compatible Caelestia shell configuration is present, it also installs a session hook automatically. Reload Caelestia after installing. The overlay then follows Caelestia's lifetime and remembers the last `on` or `off` choice, even without the optional Nexus page. On other desktops, `on` and `off` control the current session. Add `~/.local/bin` to your shell's `PATH` to use the shorter command in the examples below.
 
 ### Middle-button input
 

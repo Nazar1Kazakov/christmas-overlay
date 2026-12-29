@@ -154,6 +154,18 @@ def quick_toggle_edit(path, source, enable):
         return None
     raw = path.read_bytes()
     text = raw.decode("utf-8")
+    # Recent Caelestia layouts already provide a Christmas toggle of their own.
+    if 'component ChristmasToggle: Toggle {' in text and 'roleValue: "christmasMode"' in text:
+        legacy_icon = '        icon: "park"\n'
+        managed_icon = '        icon: "ac_unit" // Christmas Overlay: previously park\n'
+        start = text.index('component ChristmasToggle: Toggle {')
+        end = text.index('\n    }', start)
+        component = text[start:end]
+        if enable and component.count(legacy_icon) == 1:
+            component = component.replace(legacy_icon, managed_icon, 1)
+        elif not enable:
+            component = component.replace(managed_icon, legacy_icon, 1)
+        return path, raw, (text[:start] + component + text[end:]).encode("utf-8")
     loader = block("//", f"    Loader {{ id: christmasMode; source: {json.dumps(source)} }}")
     button = block("//", """                DelegateChoice {
                     roleValue: "christmas"
@@ -206,6 +218,11 @@ class Installation:
         self.links = {self.launcher: self.current / "bin/christmas-mode",
                       self.config / "defaults.json": self.current / "config/defaults.json"}
 
+    def native_nexus(self):
+        return ((self.nexus / "pages/ChristmasPage.qml").is_file()
+                and (self.nexus / "PageCompRegistry.qml").is_file()
+                and "ChristmasPage {}" in (self.nexus / "PageCompRegistry.qml").read_text())
+
     def preflight(self):
         if self.app.is_symlink() or self.config.is_symlink() or self.state.is_symlink():
             raise RuntimeError("The Christmas Overlay application, configuration and state directories must be real directories.")
@@ -221,7 +238,7 @@ class Installation:
                                       or not re.fullmatch(r"releases/[a-f0-9]{64}", os.readlink(self.current))):
             raise RuntimeError(f"Unmanaged payload link: {self.current}")
 
-    def edits(self, enable, use_input, use_nexus):
+    def edits(self, enable, use_input, use_nexus, use_session):
         results = []
         if use_input:
             if self.hypr.is_symlink() or not self.hypr.is_file():
@@ -231,7 +248,7 @@ class Installation:
             if enable and entry not in self.hypr.read_text() and "christmas-pointer" in self.hypr.read_text():
                 raise RuntimeError("A Christmas pointer hook already appears in hyprland.lua.")
             results.append(hook_edit(self.hypr, entry, enable))
-        if use_nexus:
+        if use_nexus and not self.native_nexus():
             page = self.background / "ChristmasPage.qml"
             target = self.current / "src/ChristmasPage.qml"
             check_link(page, target)
@@ -263,13 +280,14 @@ class Installation:
             for path, text, anchor, before in rows:
                 edit = background_hook_edit if path == contents else hook_edit
                 results.append(edit(path, text, enable, anchor, before))
-            if enable or present(self.caelestia):
-                source = json.dumps((self.current / "src/ChristmasSession.qml").as_uri())
-                session = block("//", f"    Loader {{ source: {source} }}")
-                results.append(hook_edit(self.caelestia, session, enable, r"^ShellRoot \{\n"))
+        if use_nexus:
             toggle = quick_toggle_edit(self.quick_toggles, (self.current / "src/ChristmasMode.qml").as_uri(), enable)
             if toggle:
                 results.append(toggle)
+        if use_session:
+            source = json.dumps((self.current / "src/ChristmasSession.qml").as_uri())
+            session = block("//", f"    Loader {{ source: {source} }}")
+            results.append(hook_edit(self.caelestia, session, enable, r"^ShellRoot \{\n"))
         return results
 
     def write_edits(self, edits):
@@ -293,7 +311,10 @@ class Installation:
         self.preflight()
         page = self.background / "ChristmasPage.qml"
         use_nexus = use_nexus or (page.is_symlink() and os.readlink(page) == str(self.current / "src/ChristmasPage.qml"))
-        edits = self.edits(True, use_input, use_nexus)
+        shell_source = self.caelestia.read_text() if self.caelestia.is_file() and not self.caelestia.is_symlink() else ""
+        had_session = "// BEGIN Christmas Overlay\n" in shell_source
+        use_session = use_nexus or had_session or bool(re.search(r"^ShellRoot \{\n", shell_source, re.MULTILINE))
+        edits = self.edits(True, use_input, use_nexus, use_session)
         for folder in (self.config, self.state, self.unit.parent, self.launcher.parent):
             folder.mkdir(parents=True, mode=0o700, exist_ok=True)
         for filename in ("settings.json", "settings.json.last-good", "mode"):
@@ -323,8 +344,12 @@ class Installation:
             fragment = run("systemctl", "--user", "show", UNIT, "--property=FragmentPath", "--value").strip()
             if fragment and Path(fragment).resolve() != self.unit.resolve():
                 raise RuntimeError(f"A different user unit already uses {UNIT}: {fragment}")
-        if (old_revision != relative or old_service != service) and active():
-            raise RuntimeError("Stop Christmas Mode before changing the installed version, then run the installer again.")
+        service_active = active()
+        if service_active:
+            if use_session and not had_session:
+                run("systemctl", "--user", "stop", UNIT)
+            elif old_revision != relative or old_service != service:
+                raise RuntimeError("Stop Christmas Mode before changing the installed version, then run the installer again.")
 
         if not self.app.exists():
             self.app.mkdir(parents=True, mode=0o700)
@@ -365,9 +390,13 @@ class Installation:
                 handle.write("\n")
         for path, target in self.links.items():
             link(path, target)
-        if use_nexus:
+        if use_nexus and not self.native_nexus():
             link(page, self.current / "src/ChristmasPage.qml")
-            if not (mode := self.config / "mode").exists():
+        if use_session:
+            mode = self.config / "mode"
+            if not had_session and service_active:
+                write(mode, b"on\n")
+            elif not mode.exists():
                 write(mode, b"off\n")
         self.write_edits(edits)
         print(f"Installed source in {self.current}\nSettings in {self.config}\nSnow state in {self.state}\nController at {self.launcher}")
@@ -375,11 +404,11 @@ class Installation:
             print("Run hyprctl reload to load the optional middle-button bridge.")
         else:
             print("Run the installer with --with-input to add the optional middle-button bridge.")
-        if use_nexus:
+        if use_session:
             print("Reload Caelestia to apply the integration. Christmas Mode follows its saved preference.")
-        elif self.background.is_dir():
+        if not use_nexus and self.background.is_dir():
             print("Caelestia Nexus detected. Use --with-nexus to install its optional page.")
-        if not use_nexus:
+        if not use_session:
             print("Run christmas-mode on to start this session.")
 
     def uninstall(self, remove_data):
@@ -390,13 +419,16 @@ class Installation:
         page = self.background / "ChristmasPage.qml"
         has_nexus = page.is_symlink() and os.readlink(page) == str(target)
         has_input = self.hypr.is_file() and "BEGIN Christmas Overlay" in self.hypr.read_text()
-        edits = self.edits(False, has_input, has_nexus)
+        has_session = self.caelestia.is_file() and "BEGIN Christmas Overlay" in self.caelestia.read_text()
+        managed_toggle = self.quick_toggles.is_file() and "// Christmas Overlay: previously park" in self.quick_toggles.read_text()
+        edits = self.edits(False, has_input, has_nexus or (managed_toggle and self.native_nexus()), has_session)
         if self.unit.exists():
             run("systemctl", "--user", "stop", UNIT)
         self.write_edits(edits)
-        if has_nexus:
+        if has_session:
             subprocess.run(["quickshell", "--path", str(self.current / "src/shell.qml"), "kill"],
                            capture_output=True, timeout=10)
+        if has_nexus:
             page.unlink()
         for path in self.links:
             path.unlink(missing_ok=True)
