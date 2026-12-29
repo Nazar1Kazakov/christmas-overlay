@@ -877,11 +877,11 @@ PanelWindow {
                 for (let y = garlandScene.anchorY; y < height; y += 12)
                     c.lineTo(garlandScene.wireX(y), y);
                 c.lineTo(garlandScene.wireX(height), height);
-                c.strokeStyle = "rgba(15,21,25,.95)";
-                c.lineWidth = 3;
+                c.strokeStyle = "rgba(10,14,18,.95)";
+                c.lineWidth = 2;
                 c.stroke();
-                c.strokeStyle = "rgba(58,70,69,.9)";
-                c.lineWidth = 1.7;
+                c.strokeStyle = "rgba(34,42,42,.9)";
+                c.lineWidth = 1;
                 c.stroke();
             }
         }
