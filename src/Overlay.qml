@@ -799,21 +799,14 @@ PanelWindow {
             color: "#efbc65"
         }
     }
-    // Decorations on the bar need their own layer above the shell's taskbar.
-    PanelWindow {
+    // Keep the garland above the desktop but behind the snow in this scene.
+    Item {
         id: garlandScene
-        screen: win.modelData
-        WlrLayershell.namespace: "christmas-garland"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        color: "transparent"
-        surfaceFormat.opaque: false
-        anchors.top: true
-        anchors.bottom: true
-        anchors.left: true
-        implicitWidth: 70
-        mask: Region {}
+        z: -1
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        width: 70
         visible: {
             const cfg = win.settings;
             if (!win.visible || !cfg.garland || cfg.barEdge !== "left")
@@ -829,7 +822,7 @@ PanelWindow {
         property double lastTwinkleTime: Date.now()
         property real twinkleTime: 0
         readonly property bool hanging: visible && win.visible
-        readonly property real anchorY: 12
+        readonly property real anchorY: 0
         property real extension: 0
 
         function wireX(y) { return 56 + 2 * Math.sin(y * .018); }
@@ -879,12 +872,16 @@ PanelWindow {
             onPaint: {
                 const c = getContext("2d");
                 c.clearRect(0, 0, width, height);
-                c.strokeStyle = "rgba(29,35,43,.8)";
-                c.lineWidth = 1;
                 c.beginPath();
-                c.moveTo(56, garlandScene.anchorY);
-                for (let y = garlandScene.anchorY; y < height - 12; y += 12)
+                c.moveTo(garlandScene.wireX(garlandScene.anchorY), garlandScene.anchorY);
+                for (let y = garlandScene.anchorY; y < height; y += 12)
                     c.lineTo(garlandScene.wireX(y), y);
+                c.lineTo(garlandScene.wireX(height), height);
+                c.strokeStyle = "rgba(15,21,25,.95)";
+                c.lineWidth = 3;
+                c.stroke();
+                c.strokeStyle = "rgba(58,70,69,.9)";
+                c.lineWidth = 1.7;
                 c.stroke();
             }
         }
